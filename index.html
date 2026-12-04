@@ -54,18 +54,6 @@
       letter-spacing: -0.02em;
     }
 
-    #installBtn {
-      display: none;
-      background: var(--surface);
-      color: var(--text);
-      border: 1px solid var(--border);
-      padding: 6px 12px;
-      border-radius: 999px;
-      font-size: 0.8rem;
-      font-weight: 500;
-      cursor: pointer;
-    }
-
     main {
       width: 100%;
       max-width: 480px;
@@ -207,14 +195,13 @@
 
   <header>
     <h1>Idea Recorder</h1>
-    <button id="installBtn">Install App</button>
   </header>
 
   <main>
     <section class="recorder-card" id="recorderCard">
       <div class="timer" id="timer">00:00</div>
       <canvas id="visualizer" width="400" height="56"></canvas>
-      <button class="record-btn" id="recordBtn" aria-label="Toggle Recording">
+      <button type="button" class="record-btn" id="recordBtn" aria-label="Toggle Recording">
         <div class="record-dot"></div>
       </button>
       <div class="status-text" id="statusText">Tap to record</div>
@@ -227,66 +214,7 @@
       </div>
     </section>
   </main>
-
   <script>
-    const iconSvg = `<svg xmlns="http://w3.org" viewBox="0 0 512 512">
-      <rect width="512" height="512" rx="112" fill="#0f1115"/>
-      <circle cx="256" cy="256" r="110" fill="#ef4444"/>
-    </svg>`;
-    const iconUrl = 'data:image/svg+xml;base64,' + btoa(iconSvg);
-
-    const appleIcon = document.createElement('link');
-    appleIcon.rel = 'apple-touch-icon';
-    appleIcon.href = iconUrl;
-    document.head.appendChild(appleIcon);
-
-    const manifest = {
-      name: 'Idea Recorder',
-      short_name: 'Idea Recorder',
-      start_url: location.href,
-      display: 'standalone',
-      background_color: '#0f1115',
-      theme_color: '#0f1115',
-      icons: [
-        { src: iconUrl, sizes: '192x192', type: 'image/svg+xml' },
-        { src: iconUrl, sizes: '512x512', type: 'image/svg+xml' }
-      ]
-    };
-
-    const manifestBlob = new Blob([JSON.stringify(manifest)], { type: 'application/json' });
-    const manifestLink = document.createElement('link');
-    manifestLink.rel = 'manifest';
-    manifestLink.href = URL.createObjectURL(manifestBlob);
-    document.head.appendChild(manifestLink);
-
-    if ('serviceWorker' in navigator) {
-      const swCode = `
-        self.addEventListener('install', (e) => self.skipWaiting());
-        self.addEventListener('activate', (e) => e.waitUntil(clients.claim()));
-        self.addEventListener('fetch', (e) => {
-          e.respondWith(caches.match(e.request).then((c) => c || fetch(e.request)));
-        });
-      `;
-      const swBlob = new Blob([swCode], { type: 'application/javascript' });
-      navigator.serviceWorker.register(URL.createObjectURL(swBlob)).catch(() => {});
-    }
-
-    let deferredPrompt;
-    const installBtn = document.getElementById('installBtn');
-    window.addEventListener('beforeinstallprompt', (e) => {
-      e.preventDefault();
-      deferredPrompt = e;
-      installBtn.style.display = 'block';
-    });
-
-    installBtn.addEventListener('click', async () => {
-      if (!deferredPrompt) return;
-      deferredPrompt.prompt();
-      await deferredPrompt.userChoice;
-      deferredPrompt = null;
-      installBtn.style.display = 'none';
-    });
-
     const recordBtn = document.getElementById('recordBtn');
     const recorderCard = document.getElementById('recorderCard');
     const statusText = document.getElementById('statusText');
@@ -307,7 +235,7 @@
     function formatTime(sec) {
       const mins = String(Math.floor(sec / 60)).padStart(2, '0');
       const remSec = String(sec % 60).padStart(2, '0');
-      return `${mins}:${remSec}`;
+      return mins + ':' + remSec;
     }
 
     function drawVisualizer(analyser) {
@@ -335,13 +263,15 @@
     }
 
     function clearVisualizer() {
-      cancelAnimationFrame(animationId);
+      if (animationId) cancelAnimationFrame(animationId);
       canvasCtx.fillStyle = '#12141a';
       canvasCtx.fillRect(0, 0, canvas.width, canvas.height);
     }
 
     function addRecordingToUI(blob, durationText) {
-      if (emptyState) emptyState.remove();
+      if (emptyState && emptyState.parentNode) {
+        emptyState.remove();
+      }
 
       const url = URL.createObjectURL(blob);
       const ext = blob.type.includes('mp4') ? 'm4a' : 'webm';
@@ -349,79 +279,104 @@
 
       const card = document.createElement('div');
       card.className = 'clip-card';
-      card.innerHTML = `
-        <div class="clip-top">
-          <span>Idea · ${timestamp} (${durationText})</span>
-          <div class="clip-actions">
-            <a href="${url}" download="idea-${Date.now()}.${ext}">Save</a>
-            <button class="delete-btn">Delete</button>
-          </div>
-        </div>
-        <audio controls src="${url}"></audio>
-      `;
+      card.innerHTML =
+        '<div class="clip-top">' +
+          '<span>Idea · ' + timestamp + ' (' + durationText + ')</span>' +
+          '<div class="clip-actions">' +
+            '<a href="' + url + '" download="idea-' + Date.now() + '.' + ext + '">Save</a>' +
+            '<button type="button" class="delete-btn">Delete</button>' +
+          '</div>' +
+        '</div>' +
+        '<audio controls src="' + url + '"></audio>';
 
-card.querySelector('.delete-btn').addEventListener('click', () => {
-URL.revokeObjectURL(url);
-card.remove();
-});
-recordingsList.prepend(card);
-}
-async function startRecording() {
-try {
-statusText.textContent = 'Requesting microphone...';
-const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-const source = audioCtx.createMediaStreamSource(stream);
-const analyser = audioCtx.createAnalyser();
-analyser.fftSize = 64;
-source.connect(analyser);
-drawVisualizer(analyser);
-const options = {};
-if (MediaRecorder.isTypeSupported('audio/webm')) {
-options.mimeType = 'audio/webm';
-} else if (MediaRecorder.isTypeSupported('audio/mp4')) {
-options.mimeType = 'audio/mp4';
-}
-mediaRecorder = new MediaRecorder(stream, options);
-audioChunks = [];
-mediaRecorder.ondataavailable = (e) => {
-if (e.data.size > 0) audioChunks.push(e.data);
-};
-mediaRecorder.onstop = () => {
-const mime = mediaRecorder.mimeType || 'audio/webm';
-const blob = new Blob(audioChunks, { type: mime });
-addRecordingToUI(blob, formatTime(seconds));
-stream.getTracks().forEach((track) => track.stop());
-if (audioCtx) audioCtx.close();
-clearVisualizer();
-};
-mediaRecorder.start();
-isRecording = true;
-seconds = 0;
-timerEl.textContent = '00:00';
-recorderCard.classList.add('recording');
-statusText.textContent = 'Recording... Tap to stop';
-timerInterval = setInterval(() => {
-seconds++;
-timerEl.textContent = formatTime(seconds);
-}, 1000);
-} catch (err) {
-statusText.textContent = 'Mic error: ' + err.message;
-}
-}
-function stopRecording() {
-if (!mediaRecorder || mediaRecorder.state === 'inactive') return;
-mediaRecorder.stop();
-isRecording = false;
-clearInterval(timerInterval);
-recorderCard.classList.remove('recording');
-statusText.textContent = 'Tap to record';
-}
-recordBtn.addEventListener('click', () => {
-if (isRecording) {
-stopRecording();
-} else {
-startRecording();
-}
-});
-clearVisualizer();
+      card.querySelector('.delete-btn').addEventListener('click', function () {
+        URL.revokeObjectURL(url);
+        card.remove();
+      });
+
+      recordingsList.prepend(card);
+    }
+
+    async function startRecording() {
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        statusText.textContent = 'Error: Microphone requires HTTPS.';
+        return;
+      }
+
+      try {
+        statusText.textContent = 'Requesting microphone...';
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+
+        const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+        if (AudioContextClass) {
+          audioCtx = new AudioContextClass();
+          if (audioCtx.state === 'suspended') await audioCtx.resume();
+          const source = audioCtx.createMediaStreamSource(stream);
+          const analyser = audioCtx.createAnalyser();
+          analyser.fftSize = 64;
+          source.connect(analyser);
+          drawVisualizer(analyser);
+        }
+
+        const options = {};
+        if (typeof MediaRecorder !== 'undefined') {
+          if (MediaRecorder.isTypeSupported('audio/webm')) {
+            options.mimeType = 'audio/webm';
+          } else if (MediaRecorder.isTypeSupported('audio/mp4')) {
+            options.mimeType = 'audio/mp4';
+          }
+        }
+
+        mediaRecorder = new MediaRecorder(stream, options);
+        audioChunks = [];
+
+        mediaRecorder.ondataavailable = function (e) {
+          if (e.data && e.data.size > 0) audioChunks.push(e.data);
+        };
+
+        mediaRecorder.onstop = function () {
+          const mime = mediaRecorder.mimeType || 'audio/webm';
+          const blob = new Blob(audioChunks, { type: mime });
+          addRecordingToUI(blob, formatTime(seconds));
+          stream.getTracks().forEach(function (track) { track.stop(); });
+          if (audioCtx) audioCtx.close().catch(function () {});
+          clearVisualizer();
+        };
+
+        mediaRecorder.start(250);
+        isRecording = true;
+        seconds = 0;
+        timerEl.textContent = '00:00';
+        recorderCard.classList.add('recording');
+        statusText.textContent = 'Recording... Tap to stop';
+
+        timerInterval = setInterval(function () {
+          seconds++;
+          timerEl.textContent = formatTime(seconds);
+        }, 1000);
+      } catch (err) {
+        statusText.textContent = 'Mic error: ' + err.message;
+      }
+    }
+
+    function stopRecording() {
+      if (!mediaRecorder || mediaRecorder.state === 'inactive') return;
+      mediaRecorder.stop();
+      isRecording = false;
+      clearInterval(timerInterval);
+      recorderCard.classList.remove('recording');
+      statusText.textContent = 'Tap to record';
+    }
+
+    recordBtn.addEventListener('click', function () {
+      if (isRecording) {
+        stopRecording();
+      } else {
+        startRecording();
+      }
+    });
+
+    clearVisualizer();
+  </script>
+</body>
+</html>
