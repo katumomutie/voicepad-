@@ -1,0 +1,433 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#0f1115" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="VoicePad" />
+  <title>VoicePad PWA</title>
+
+  <style>
+    :root {
+      --bg: #0f1115;
+      --surface: #181b21;
+      --surface-hover: #22262f;
+      --border: #2a2f3a;
+      --text: #f3f4f6;
+      --text-muted: #9ca3af;
+      --accent: #ef4444;
+      --accent-glow: rgba(239, 68, 68, 0.35);
+      --primary: #3b82f6;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      background-color: var(--bg);
+      color: var(--text);
+      min-height: 100dvh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: env(safe-area-inset-top, 20px) 16px env(safe-area-inset-bottom, 24px);
+    }
+
+    header {
+      width: 100%;
+      max-width: 480px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 16px 0 24px;
+    }
+
+    header h1 {
+      font-size: 1.25rem;
+      font-weight: 600;
+      letter-spacing: -0.02em;
+    }
+
+    #installBtn {
+      display: none;
+      background: var(--surface);
+      color: var(--text);
+      border: 1px solid var(--border);
+      padding: 6px 12px;
+      border-radius: 999px;
+      font-size: 0.8rem;
+      font-weight: 500;
+      cursor: pointer;
+    }
+
+    main {
+      width: 100%;
+      max-width: 480px;
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      gap: 24px;
+    }
+
+    /* Recorder Card */
+    .recorder-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      padding: 28px 20px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 20px;
+    }
+
+    .timer {
+      font-variant-numeric: tabular-nums;
+      font-size: 2.5rem;
+      font-weight: 300;
+      letter-spacing: 0.04em;
+    }
+
+    canvas#visualizer {
+      width: 100%;
+      height: 56px;
+      border-radius: 8px;
+      background: #12141a;
+    }
+
+    .record-btn {
+      width: 72px;
+      height: 72px;
+      border-radius: 50%;
+      border: 3px solid var(--border);
+      background: transparent;
+      display: grid;
+      place-items: center;
+      cursor: pointer;
+      transition: transform 0.15s ease, box-shadow 0.2s ease;
+    }
+
+    .record-btn:active {
+      transform: scale(0.94);
+    }
+
+    .record-dot {
+      width: 52px;
+      height: 52px;
+      border-radius: 50%;
+      background: var(--accent);
+      transition: all 0.2s ease;
+    }
+
+    .recording .record-btn {
+      border-color: var(--accent);
+      box-shadow: 0 0 24px var(--accent-glow);
+    }
+
+    .recording .record-dot {
+      width: 26px;
+      height: 26px;
+      border-radius: 6px;
+    }
+
+    .status-text {
+      font-size: 0.85rem;
+      color: var(--text-muted);
+    }
+
+    /* Recordings List */
+    .list-header {
+      font-size: 0.85rem;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--text-muted);
+      margin-bottom: 10px;
+    }
+
+    #recordingsList {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .clip-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .clip-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 0.9rem;
+    }
+
+    .clip-actions {
+      display: flex;
+      gap: 12px;
+    }
+
+    .clip-actions a, .clip-actions button {
+      background: none;
+      border: none;
+      color: var(--text-muted);
+      font-size: 0.8rem;
+      text-decoration: none;
+      cursor: pointer;
+    }
+
+    .clip-actions a:hover { color: var(--primary); }
+    .clip-actions button:hover { color: var(--accent); }
+
+    audio {
+      width: 100%;
+      height: 36px;
+      filter: invert(0.9) hue-rotate(180deg);
+    }
+
+    .empty-state {
+      text-align: center;
+      color: var(--text-muted);
+      font-size: 0.9rem;
+      padding: 24px 0;
+    }
+  </style>
+</head>
+<body>
+
+  <header>
+    <h1>VoicePad</h1>
+    <button id="installBtn">Install App</button>
+  </header>
+
+  <main>
+    <section class="recorder-card" id="recorderCard">
+      <div class="timer" id="timer">00:00</div>
+      <canvas id="visualizer" width="400" height="56"></canvas>
+      <button class="record-btn" id="recordBtn" aria-label="Toggle Recording">
+        <div class="record-dot"></div>
+      </button>
+      <div class="status-text" id="statusText">Tap to record</div>
+    </section>
+
+    <section>
+      <div class="list-header">Recordings</div>
+      <div id="recordingsList">
+        <div class="empty-state" id="emptyState">No recordings yet</div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    // ==========================================
+    // 1. INLINE PWA MANIFEST & ICON GENERATION
+    // ==========================================
+    const iconSvg = `<svg xmlns="http://w3.org" viewBox="0 0 512 512">
+      <rect width="512" height="512" rx="112" fill="#0f1115"/>
+      <circle cx="256" cy="256" r="110" fill="#ef4444"/>
+    </svg>`;
+    const iconUrl = 'data:image/svg+xml;base64,' + btoa(iconSvg);
+
+    const appleIcon = document.createElement('link');
+    appleIcon.rel = 'apple-touch-icon';
+    appleIcon.href = iconUrl;
+    document.head.appendChild(appleIcon);
+
+    const manifest = {
+      name: 'VoicePad Recorder',
+      short_name: 'VoicePad',
+      start_url: location.href,
+      display: 'standalone',
+      background_color: '#0f1115',
+      theme_color: '#0f1115',
+      icons: [
+        { src: iconUrl, sizes: '192x192', type: 'image/svg+xml' },
+        { src: iconUrl, sizes: '512x512', type: 'image/svg+xml' }
+      ]
+    };
+
+    const manifestBlob = new Blob([JSON.stringify(manifest)], { type: 'application/json' });
+    const manifestLink = document.createElement('link');
+    manifestLink.rel = 'manifest';
+    manifestLink.href = URL.createObjectURL(manifestBlob);
+    document.head.appendChild(manifestLink);
+
+    // ==========================================
+    // 2. INLINE SERVICE WORKER REGISTRATION
+    // ==========================================
+    if ('serviceWorker' in navigator) {
+      const swCode = `
+        const CACHE_NAME = 'voicepad-v1';
+        self.addEventListener('install', (e) => self.skipWaiting());
+        self.addEventListener('activate', (e) => e.waitUntil(clients.claim()));
+        self.addEventListener('fetch', (e) => {
+          e.respondWith(
+            caches.match(e.request).then((cached) => cached || fetch(e.request))
+          );
+        });
+      `;
+      const swBlob = new Blob([swCode], { type: 'application/javascript' });
+      navigator.serviceWorker.register(URL.createObjectURL(swBlob)).catch(() => {});
+    }
+
+    // Handle Android/Chrome "Install App" prompt
+    let deferredPrompt;
+    const installBtn = document.getElementById('installBtn');
+    window.addEventListener('beforeinstallprompt', (e) => {
+      e.preventDefault();
+      deferredPrompt = e;
+      installBtn.style.display = 'block';
+    });
+
+    installBtn.addEventListener('click', async () => {
+      if (!deferredPrompt) return;
+      deferredPrompt.prompt();
+      await deferredPrompt.userChoice;
+      deferredPrompt = null;
+      installBtn.style.display = 'none';
+    });
+
+    // ==========================================
+    // 3. MICROPHONE, RECORDER & VISUALIZER
+    // ==========================================
+    const recordBtn = document.getElementById('recordBtn');
+    const recorderCard = document.getElementById('recorderCard');
+    const statusText = document.getElementById('statusText');
+    const timerEl = document.getElementById('timer');
+    const recordingsList = document.getElementById('recordingsList');
+    const emptyState = document.getElementById('emptyState');
+    const canvas = document.getElementById('visualizer');
+    const canvasCtx = canvas.getContext('2d');
+
+    let mediaRecorder = null;
+    let audioChunks = [];
+    let isRecording = false;
+    let timerInterval = null;
+    let seconds = 0;
+    let audioCtx = null;
+    let animationId = null;
+
+    function formatTime(sec) {
+      const mins = String(Math.floor(sec / 60)).padStart(2, '0');
+      const remSec = String(sec % 60).padStart(2, '0');
+      return `${mins}:${remSec}`;
+    }
+
+    function drawVisualizer(analyser) {
+      const bufferLength = analyser.frequencyBinCount;
+      const dataArray = new Uint8Array(bufferLength);
+
+      function render() {
+        animationId = requestAnimationFrame(render);
+        analyser.getByteFrequencyData(dataArray);
+
+        canvasCtx.fillStyle = '#12141a';
+        canvasCtx.fillRect(0, 0, canvas.width, canvas.height);
+
+        const barWidth = (canvas.width / bufferLength) * 2.2;
+        let x = 0;
+
+        for (let i = 0; i < bufferLength; i++) {
+          const barHeight = (dataArray[i] / 255) * canvas.height;
+          canvasCtx.fillStyle = '#ef4444';
+          canvasCtx.fillRect(x, (canvas.height - barHeight) / 2, barWidth - 2, barHeight || 2);
+          x += barWidth;
+        }
+      }
+      render();
+    }
+
+    function clearVisualizer() {
+      cancelAnimationFrame(animationId);
+      canvasCtx.fillStyle = '#12141a';
+      canvasCtx.fillRect(0, 0, canvas.width, canvas.height);
+    }
+
+    function addRecordingToUI(blob, durationText) {
+      if (emptyState) emptyState.remove();
+
+      const url = URL.createObjectURL(blob);
+const ext = blob.type.includes('mp4') ? 'm4a' : 'webm';
+const timestamp = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+const card = document.createElement('div');
+card.className = 'clip-card';
+card.innerHTML = `
+
+Recording · ${timestamp} (${durationText})
+
+Save
+Delete
+
+`;
+card.querySelector('.delete-btn').addEventListener('click', () => {
+URL.revokeObjectURL(url);
+card.remove();
+});
+recordingsList.prepend(card);
+}
+async function startRecording() {
+try {
+const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+// Setup live waveform visualizer
+audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+const source = audioCtx.createMediaStreamSource(stream);
+const analyser = audioCtx.createAnalyser();
+analyser.fftSize = 64;
+source.connect(analyser);
+drawVisualizer(analyser);
+// Pick a format supported by both Safari (mp4) and Chrome/Android (webm)
+const mimeType = MediaRecorder.isTypeSupported('audio/webm') ? 'audio/webm' : 'audio/mp4';
+mediaRecorder = new MediaRecorder(stream, { mimeType });
+audioChunks = [];
+mediaRecorder.ondataavailable = (e) => {
+if (e.data.size > 0) audioChunks.push(e.data);
+};
+mediaRecorder.onstop = () => {
+const blob = new Blob(audioChunks, { type: mimeType });
+addRecordingToUI(blob, formatTime(seconds));
+stream.getTracks().forEach((track) => track.stop());
+if (audioCtx) audioCtx.close();
+clearVisualizer();
+};
+mediaRecorder.start();
+isRecording = true;
+seconds = 0;
+timerEl.textContent = '00:00';
+recorderCard.classList.add('recording');
+statusText.textContent = 'Recording... Tap to stop';
+timerInterval = setInterval(() => {
+seconds++;
+timerEl.textContent = formatTime(seconds);
+}, 1000);
+} catch (err) {
+statusText.textContent = 'Microphone access denied or requires HTTPS';
+}
+}
+function stopRecording() {
+if (!mediaRecorder || mediaRecorder.state === 'inactive') return;
+mediaRecorder.stop();
+isRecording = false;
+clearInterval(timerInterval);
+recorderCard.classList.remove('recording');
+statusText.textContent = 'Tap to record';
+}
+recordBtn.addEventListener('click', () => {
+if (isRecording) {
+stopRecording();
+} else {
+startRecording();
+}
+});
+clearVisualizer();
