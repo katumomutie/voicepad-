@@ -6,14 +6,13 @@
   <meta name="theme-color" content="#0f1115" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <meta name="apple-mobile-web-app-title" content="VoicePad" />
-  <title>VoicePad PWA</title>
+  <meta name="apple-mobile-web-app-title" content="Idea Recorder" />
+  <title>Idea Recorder</title>
 
   <style>
     :root {
       --bg: #0f1115;
       --surface: #181b21;
-      --surface-hover: #22262f;
       --border: #2a2f3a;
       --text: #f3f4f6;
       --text-muted: #9ca3af;
@@ -76,7 +75,6 @@
       gap: 24px;
     }
 
-    /* Recorder Card */
     .recorder-card {
       background: var(--surface);
       border: 1px solid var(--border);
@@ -140,9 +138,9 @@
     .status-text {
       font-size: 0.85rem;
       color: var(--text-muted);
+      text-align: center;
     }
 
-    /* Recordings List */
     .list-header {
       font-size: 0.85rem;
       text-transform: uppercase;
@@ -208,7 +206,7 @@
 <body>
 
   <header>
-    <h1>VoicePad</h1>
+    <h1>Idea Recorder</h1>
     <button id="installBtn">Install App</button>
   </header>
 
@@ -231,9 +229,6 @@
   </main>
 
   <script>
-    // ==========================================
-    // 1. INLINE PWA MANIFEST & ICON GENERATION
-    // ==========================================
     const iconSvg = `<svg xmlns="http://w3.org" viewBox="0 0 512 512">
       <rect width="512" height="512" rx="112" fill="#0f1115"/>
       <circle cx="256" cy="256" r="110" fill="#ef4444"/>
@@ -246,8 +241,8 @@
     document.head.appendChild(appleIcon);
 
     const manifest = {
-      name: 'VoicePad Recorder',
-      short_name: 'VoicePad',
+      name: 'Idea Recorder',
+      short_name: 'Idea Recorder',
       start_url: location.href,
       display: 'standalone',
       background_color: '#0f1115',
@@ -264,25 +259,18 @@
     manifestLink.href = URL.createObjectURL(manifestBlob);
     document.head.appendChild(manifestLink);
 
-    // ==========================================
-    // 2. INLINE SERVICE WORKER REGISTRATION
-    // ==========================================
     if ('serviceWorker' in navigator) {
       const swCode = `
-        const CACHE_NAME = 'voicepad-v1';
         self.addEventListener('install', (e) => self.skipWaiting());
         self.addEventListener('activate', (e) => e.waitUntil(clients.claim()));
         self.addEventListener('fetch', (e) => {
-          e.respondWith(
-            caches.match(e.request).then((cached) => cached || fetch(e.request))
-          );
+          e.respondWith(caches.match(e.request).then((c) => c || fetch(e.request)));
         });
       `;
       const swBlob = new Blob([swCode], { type: 'application/javascript' });
       navigator.serviceWorker.register(URL.createObjectURL(swBlob)).catch(() => {});
     }
 
-    // Handle Android/Chrome "Install App" prompt
     let deferredPrompt;
     const installBtn = document.getElementById('installBtn');
     window.addEventListener('beforeinstallprompt', (e) => {
@@ -299,9 +287,6 @@
       installBtn.style.display = 'none';
     });
 
-    // ==========================================
-    // 3. MICROPHONE, RECORDER & VISUALIZER
-    // ==========================================
     const recordBtn = document.getElementById('recordBtn');
     const recorderCard = document.getElementById('recorderCard');
     const statusText = document.getElementById('statusText');
@@ -359,18 +344,22 @@
       if (emptyState) emptyState.remove();
 
       const url = URL.createObjectURL(blob);
-const ext = blob.type.includes('mp4') ? 'm4a' : 'webm';
-const timestamp = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-const card = document.createElement('div');
-card.className = 'clip-card';
-card.innerHTML = `
+      const ext = blob.type.includes('mp4') ? 'm4a' : 'webm';
+      const timestamp = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
-Recording · ${timestamp} (${durationText})
+      const card = document.createElement('div');
+      card.className = 'clip-card';
+      card.innerHTML = `
+        <div class="clip-top">
+          <span>Idea · ${timestamp} (${durationText})</span>
+          <div class="clip-actions">
+            <a href="${url}" download="idea-${Date.now()}.${ext}">Save</a>
+            <button class="delete-btn">Delete</button>
+          </div>
+        </div>
+        <audio controls src="${url}"></audio>
+      `;
 
-Save
-Delete
-
-`;
 card.querySelector('.delete-btn').addEventListener('click', () => {
 URL.revokeObjectURL(url);
 card.remove();
@@ -379,23 +368,28 @@ recordingsList.prepend(card);
 }
 async function startRecording() {
 try {
+statusText.textContent = 'Requesting microphone...';
 const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-// Setup live waveform visualizer
 audioCtx = new (window.AudioContext || window.webkitAudioContext)();
 const source = audioCtx.createMediaStreamSource(stream);
 const analyser = audioCtx.createAnalyser();
 analyser.fftSize = 64;
 source.connect(analyser);
 drawVisualizer(analyser);
-// Pick a format supported by both Safari (mp4) and Chrome/Android (webm)
-const mimeType = MediaRecorder.isTypeSupported('audio/webm') ? 'audio/webm' : 'audio/mp4';
-mediaRecorder = new MediaRecorder(stream, { mimeType });
+const options = {};
+if (MediaRecorder.isTypeSupported('audio/webm')) {
+options.mimeType = 'audio/webm';
+} else if (MediaRecorder.isTypeSupported('audio/mp4')) {
+options.mimeType = 'audio/mp4';
+}
+mediaRecorder = new MediaRecorder(stream, options);
 audioChunks = [];
 mediaRecorder.ondataavailable = (e) => {
 if (e.data.size > 0) audioChunks.push(e.data);
 };
 mediaRecorder.onstop = () => {
-const blob = new Blob(audioChunks, { type: mimeType });
+const mime = mediaRecorder.mimeType || 'audio/webm';
+const blob = new Blob(audioChunks, { type: mime });
 addRecordingToUI(blob, formatTime(seconds));
 stream.getTracks().forEach((track) => track.stop());
 if (audioCtx) audioCtx.close();
@@ -412,7 +406,7 @@ seconds++;
 timerEl.textContent = formatTime(seconds);
 }, 1000);
 } catch (err) {
-statusText.textContent = 'Microphone access denied or requires HTTPS';
+statusText.textContent = 'Mic error: ' + err.message;
 }
 }
 function stopRecording() {
